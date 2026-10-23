@@ -1,0 +1,254 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{graphicx,amsmath,booktabs,tabularx,array,url}
+\graphicspath{{results/figures/}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\title{A Resource-Efficient Edge-AI Pipeline for Predictive Maintenance in a Synthetic Industrial IoT Setting}
+\author{\IEEEauthorblockN{Aditya Shenoy B, Amritanshu Shukla, Nimay Pant}
+\IEEEauthorblockA{School of Computer Engineering\\
+Manipal Institute of Technology, MAHE, Manipal, India\\
+\{aditya12.mitmpl2024, amritanshu.mitmpl2024, nimay.mitmpl2024\}@learner.manipal.edu}}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+This paper proposes and tests a reproducible predictive-maintenance workflow for a controlled synthetic Industrial Internet of Things (IIoT) setting. One hundred simulated assets provide twelve condition signals over 180--320 cycles each. Causal 30-cycle windows become 72 statistical and trend features for capped remaining useful life (RUL) estimation. Fifteen assets are sealed as a test set; three different 70/15 training/validation partitions are drawn only from the other 85 assets. A prespecified score combining validation RMSE, local CPU latency and serialized model size selects Gradient Boosting. After refitting on the 85 development assets, its single held-out test yields RMSE 14.03 cycles, MAE 9.33 cycles and $R^2=0.887$ on 646 windows from 15 assets. Mean validation feature-plus-prediction latency is 0.142 ms on the execution CPU. Under a separate equal-frequency assumption, sending a 24-byte event instead of a 1,440-byte float32 window reduces application payload by 98.33\%; the 11.33 ms serialization saving at a hypothetical 1 Mbps is calculated, not measured on a network. The supplied program regenerates the data, results and figures. No physical device or cloud service was deployed.
+\end{abstract}
+\begin{IEEEkeywords}Industrial IoT, predictive maintenance, edge AI, remaining useful life, validation-based model selection.\end{IEEEkeywords}
+
+\section{Introduction}
+The Internet of Things (IoT) connects sensed physical processes with software decisions and networked services. In industrial settings, machine-condition observations can reveal trends before a failure becomes visible to an operator. Predictive maintenance seeks to use those trends to plan inspection or repair. Remaining useful life (RUL) is the number of cycles an asset is expected to operate before failure; an RUL estimate can be translated into a maintenance priority, provided its error and limitations are understood.
+
+An IoT maintenance application has several distinct stages: sensors acquire measurements, a gateway or local processor forms an observation window, an algorithm estimates machine state, and a decision reaches an operator or service. Those stages carry different costs. Shipping every raw sample permits later reanalysis but uses network capacity; processing near the asset can supply a decision without waiting for a remote response. Neither arrangement is universally best. The appropriate split depends on how much raw history must be retained, the available compute and memory, the required response time, and the consequences of a missed warning. Figure~\ref{fig:architecture} sketches the arrangement considered in this study.
+
+\begin{figure*}[t]
+\centering\includegraphics[width=.86\textwidth]{architecture.png}
+\caption{Simulated local workflow and proposed downstream event. The cloud step is an architectural assumption, not a deployed connection.}
+\label{fig:architecture}
+\end{figure*}
+
+Artificial intelligence in IoT (AIoT) systems can process streams of temperature, vibration, current and other measurements, but the location of processing matters. A cloud-first design can store and aggregate large histories, while repeated transfer of raw windows consumes uplink capacity and makes local decisions dependent on a network. An edge-first design can summarize the newest measurements and make a provisional decision close to the asset. A model for such a design must be assessed for predictive error and local resource demands. A small error on one dataset alone does not establish that a model fits a constrained device, and a desktop timing measurement does not establish embedded performance.
+
+The target in this paper is cycle-level RUL regression followed by a simple maintenance-state rule. Regression retains more information than a binary fault alarm: a forecast of 20 remaining cycles can be treated differently from one of 70 cycles. At the same time, estimating RUL from sensor histories is difficult because different assets may degrade at different rates, and observations close in time are correlated. Randomly assigning windows to both training and testing would allow the model to encounter almost the same asset trajectory in both sets. We therefore partition entire assets, and reserve a common outer test group that is never used to choose the model family or its resource trade-off.
+
+Published work illustrates several complementary approaches. Elkateb \emph{et al.} applied AdaBoost to IoT-enabled industrial machine-stop classification \cite{elkateb}. Han \emph{et al.} studied a deeper temporal model for multivariate maintenance data \cite{han}. Yu \emph{et al.} presented an edge--cloud--application architecture with an autoencoder \cite{yu}. Artiushenko \emph{et al.} compared model performance on Raspberry Pi hardware \cite{artiushenko}, and Kumar \emph{et al.} described an embedded ESP32-S3 edge--cloud system \cite{kumar}. Edge AI for maintenance is thus established; our work does not claim algorithmic novelty or physical deployment.
+
+The research gap addressed here is narrower than the full deployment problem. Different studies report accuracy for different targets or latency on different devices; their headline numbers cannot rank algorithms under one common workload. A controlled experiment can instead ask whether a simple, inspectable selection procedure balances error and a measured local resource proxy when every candidate receives the same signals and asset splits. It can also make the boundary between measured quantities and proposed network behavior explicit. This is a methodological contribution and a demonstration on synthetic data, not evidence of a newly invented learning algorithm.
+
+The specific problem studied here is how to select a relatively compact RUL estimator using validation data while reporting the predictive and resource quantities relevant to a simulated edge workflow. We compare five classical regressors under the same synthetic asset generation, feature extraction and asset-level separation. A fixed resource score ranks validation RMSE, local feature-plus-inference time and model footprint. Only after this ranking is frozen do we evaluate the chosen model on held-out test assets. We also specify a hypothetical raw-window versus binary-event communication comparison. The goals are an auditable experiment, a clearly bounded interpretation of its numbers, and a code package that regenerates the figures and tables.
+
+The operational objectives are to (i) build causal features from a defined multi-sensor window, (ii) select among five fixed models with training and validation assets alone, (iii) report one final test on assets unseen throughout selection, and (iv) quantify the application bytes of a specified compact event under a stated transmission frequency. The first three objectives are implemented in Python; the fourth is an arithmetic scenario. A three-state decision layer maps predicted RUL to Normal, Warning or Maintenance. Such thresholds would require machine-specific costs before use in a plant; here they make the final prediction interpretable to a hypothetical operator.
+
+This controlled setting is useful for testing an evaluation procedure without requiring physical machinery. It cannot demonstrate real-world failure forecasting. NASA C-MAPSS, a public simulated turbofan run-to-failure dataset, is mentioned as a future external benchmark and is not used for any number reported here \cite{nasa}. The reproducible script distributed with this report defines the generator, model parameters, splits, timing protocol and 24-byte message. The paper distinguishes validation model selection, final test evaluation, local CPU measurement and analytical network assumptions throughout.
+
+The rest of the report critically reviews related work, details the synthetic architecture and validation protocol, and then presents the measured results and limitations. The figures and tables generated by the included code are original to this experiment. The explicit equations, asset split and serialized event are provided so that a reader can inspect what was tested and can distinguish a reproducible proof of concept from a claim about operating industrial machines.
+
+\section{Literature Survey}
+\begin{table}[!b]
+\caption{Comparison of predictive-maintenance evidence and the gap addressed here.}
+\label{tab:literature}\centering\scriptsize
+\begin{tabularx}{\columnwidth}{@{}p{.19\columnwidth}YY@{}}
+\toprule
+Study & Evidence and technique & Relevance or limitation \\
+\midrule
+Elkateb \emph{et al.} \cite{elkateb} & Industrial knitting-machine stops; AdaBoost; 92\% test accuracy & Real IoT data, but classification rather than RUL. \\
+Han \emph{et al.} \cite{han} & FD001 and other sequences; LSTM and dilated convolution & Temporal RUL modelling; different data and model. \\
+Yu \emph{et al.} \cite{yu} & Industrial case; autoencoder with edge/cloud/application layers & End-to-end system; our cloud stage remains proposed. \\
+Artiushenko \emph{et al.} \cite{artiushenko} & Milling tool; five models on Raspberry Pi 4 & Device runtime evidence; CPU timings differ. \\
+Kumar \emph{et al.} \cite{kumar} & ESP32-S3, INT8 model, optional cloud; 42.3 ms & Embedded result; different data and output. \\
+This work & Synthetic RUL; five regressors, three validation folds, one sealed test & Rerunnable resource comparison; no field test. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\subsection{Industrial Sensing and Classification}
+Elkateb \emph{et al.} used speed and machine-step measurements from circular knitting machines to classify six stop conditions with AdaBoost and reported 92\% test accuracy \cite{elkateb}. Their industrial deployment provides concrete IoT context. Their classification target and data, however, differ from the cycle-level RUL regression and synthetic assets in this paper, so the accuracy percentages cannot be directly compared.
+
+This case links data acquisition, a supervised learning method and an operational machine-stop category, which is a strength for practical relevance. A stop-class label answers ``what happened?'' more directly than ``how much life remains?''; consequently the reported classification accuracy cannot validate an RUL estimator or a maintenance threshold. It also does not establish the size or execution cost of any of our five regressors. We use it to motivate industrial sensing and decisions, while evaluating our regression task separately.
+
+\subsection{Temporal Predictive Maintenance}
+Han \emph{et al.} combined an LSTM with one-dimensional dilated group convolution and a residual connection for multivariate IoT predictive-maintenance data \cite{han}. Evaluation included the FD001/C-MAPSS benchmark and another dataset. The work motivates preserving temporal information in a sensor window. Our six simple descriptors per signal deliberately trade expressive sequence modelling for a smaller conventional-regression input; this is an experimental choice, not proof that a simpler model would outperform theirs.
+
+FD001 supplies sequences from simulated turbofan engines, making the study pertinent to RUL evaluation with trajectories rather than isolated measurements. Its temporal network can learn patterns from ordered samples without requiring our chosen summary statistics. The cost of that flexibility is a more involved model and training workflow; actual memory and latency would need evaluation on the chosen edge platform before comparing deployment suitability. Our synthetic machine model, labels and capped RUL convention are different. We therefore cite Han \emph{et al.} as a design contrast and external benchmark direction, not as a numerical baseline for our 14.03-cycle test RMSE.
+
+\subsection{Edge--Cloud Systems}
+Yu \emph{et al.} proposed a three-layer edge--cloud--application framework with an autoencoder for manufacturing fault detection \cite{yu}. It connects edge analysis with downstream services, whereas the present project implements the local software pipeline only. Our cloud message is a specified analytical payload assumption rather than measured traffic from an operational cloud service.
+
+Their evaluation includes an industrial case study. That makes the paper particularly useful for locating the model within an end-to-end IoT architecture: acquisition and nearby analysis serve an application rather than ending at an offline classifier. Fault detection with an autoencoder, however, is not the same target as capped RUL regression. Their deployed ecosystem is evidence for their own setting; a diagram and 24-byte binary example cannot give our simulation the same status. Our proposed event route remains a future integration point, and its transport overhead and reliability are outside the present measurements.
+
+\subsection{Hardware-Constrained Inference}
+Artiushenko \emph{et al.} evaluated k-NN, SVM, random forest, a stacked model and a 1D-CNN for tool-condition monitoring on a Raspberry Pi 4 \cite{artiushenko}. Their empirical runtime measurements show why model error should be considered together with execution cost. Kumar \emph{et al.} demonstrated an INT8-quantized model and cloud fallback on an ESP32-S3 \cite{kumar}. Both provide hardware evidence that is absent from our simulation. Our local timings on a general-purpose CPU must not be interpreted as ESP32 or Raspberry Pi timing.
+
+These two studies also illustrate distinct hardware budgets. The Raspberry Pi study compares several learning families for milling tool signals, giving a useful accuracy-versus-runtime perspective on a low-cost computer. The ESP32-S3 study uses synchronized maintenance signals and a compact quantized network for fault and time-to-failure outputs; it reports mean on-device inference of 42.3 ms \cite{kumar}. That number has different input processing, model, hardware and output from our desktop feature-plus-inference timing. The practical lesson is to measure on the target hardware before making any real-time claim. Neither study turns our serialized joblib size into embedded flash or RAM requirements.
+
+\subsection{Gap and Scope}
+These studies use different targets, datasets and devices. The narrower opportunity addressed here is a common, reproducible comparison of five conventional regressors on the \emph{same} generated assets, with validation-only selection, asset-separated final testing, and an explicitly sized event-message scenario. Table~\ref{tab:literature} records the relationships without treating cross-paper metrics as a head-to-head benchmark.
+
+Across the papers, there is a useful division of evidence: Elkateb \emph{et al.} supply a machine-stop classification use case; Han \emph{et al.} emphasize temporal RUL modelling; Yu \emph{et al.} show a complete edge--cloud--application concept; and Artiushenko and Kumar \emph{et al.} provide device-level demonstrations. Our study fills a smaller educational and methodological gap by connecting a fully specified data generator, sealed asset test, local resource proxy, maintenance-state rule and explicit message layout in one rerunnable experiment. It cannot resolve the much larger gaps of field validation, calibrated failure labels or verified edge/network performance. This scope prevents an apparently favorable score on synthetic data from being presented as an improvement over those published systems.
+
+\section{Proposed AIoT Methodology}
+\subsection{System Architecture}
+Figure~\ref{fig:part1architecture} preserves the proposed edge--cloud architecture from the preliminary Part 1 report. It shows an industrial machine, sensors and gateway feeding edge preprocessing and feature extraction, followed by local inference, a maintenance decision and optional cloud services. Figure~\ref{fig:architecture} separately shows the narrower software experiment that was actually run. A Python simulator produces twelve machine-condition streams. At an inference cycle, the newest 30 samples of each stream are summarized, passed to a trained regressor, clipped to the supported RUL range, and mapped to a three-state maintenance decision. The local decision could be shown to an operator immediately; an encoded event could also be sent to a cloud dashboard. Training and longer-term historical analysis are conceptually upstream of a future edge installation. The present software implements simulation, features, prediction and decisions, plus a payload calculation. It has no sensor node, wireless link, cloud service, dashboard or actuator.
+
+\begin{figure*}[t]
+\centering\includegraphics[width=.94\textwidth]{part1_proposed_architecture.png}
+\caption{Proposed edge-first architecture retained from Part 1. The sensor/gateway, filtering and normalization, cloud dashboard and retraining boxes are design intentions; these stages were not deployed or measured in the final software experiment.}
+\label{fig:part1architecture}
+\end{figure*}
+
+The proposed methodological combination is an asset-separated evaluation with an explicit error--latency--size selection rule and an auditable message format. This is a system-level design choice rather than a new estimator. It directly addresses the gap identified in Section~II: accuracy alone cannot choose an edge candidate, while unlike a deployed architecture, a simulation must identify exactly which stages remain hypothetical. The final model is stored as a Python joblib artifact; it is not firmware. A future implementation would need to reproduce the feature order, normalization and threshold rule on its target device before claiming the same behavior.
+
+In a physical version, sensors would feed a gateway that timestamps samples and maintains a rolling buffer of the last 30 cycles. The proposed edge process would calculate descriptors when a new inference is due, run the local predictor, display or log its state, and transmit a compact event for a dashboard. Model training, versioning and historical diagnostics could remain off the device; a validated model would be transferred to the gateway. Those acquisition, update and cloud steps are a design specification, not components exercised by the Python run. The simulator supplies complete synchronized channels, so it cannot test clock drift, packet loss, gateway buffering or deployment updates.
+
+\subsection{Synthetic Data Generation}
+The fixed data seed is 2026. Each of 100 simulated assets has a failure lifetime $T_a$ drawn uniformly from the integers 180 through 320. Twelve named signals are generated for every cycle. For asset $a$, cycle $t$ and signal $j$, the generator uses a baseline $b_j$, an asset offset $o_{aj}$, an asset-specific severity $s_a$, a smooth wear progression $w_a(t)$, a slowly varying load $\ell_a(t)$ and independent sensor noise $\epsilon_{ajt}$:
+\begin{equation}
+x_{ajt}=b_j+o_{aj}+s_aw_a(t)d_j+\ell_a(t)q_j+\epsilon_{ajt}.
+\label{eq:generator}
+\end{equation}
+Here $w_a(t)=\left[\operatorname{clip}\!\left((t/(T_a-1)-0.18)/0.82,0,1\right)\right]^{1.55}$, where zero-based $t$ denotes the cycle index. The effect $d_j$ increases some signals and decreases others; the code fixes all baseline, effect and noise vectors, draws offsets and severity, and defines the load sinusoid. These choices create \emph{plausible-looking synthetic trajectories}, not a physically calibrated machine model. Figure~\ref{fig:sensors} shows three signals for an unseen test asset. Labels are $\min(T_a-c,125)$ remaining cycles at the end of window $c$; a label of 125 means ``at least 125'' under the cap.
+
+The twelve stream names in the program include temperature, vibration, current, pressure, speed, flow, torque, acoustic level, bearing temperature, oil pressure, fuel flow and shaft speed. They are simulated values rather than readings from instruments, and their native plotted magnitudes do not imply calibrated units. The asset offset is drawn once for each signal and asset; severity is drawn between 0.82 and 1.18; time-varying load and per-cycle Gaussian noise perturb the underlying wear effect. Thus assets differ even though they share the same generating family. Failure time is known because the generator sets it, not because a field system has observed future failure. This closed-world design makes a repeatable first experiment possible while limiting external validity.
+
+The earlier proposal considered a public condition-monitoring dataset such as NASA C-MAPSS FD001. The delivered implementation instead uses this explicit generator so that its inputs, labels and outputs can all be rerun from the submitted code. No C-MAPSS records were downloaded or used in the reported results. Testing the selected procedure on FD001 is a later validation step, and performance on the synthetic task must not be described as FD001 performance.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{sensor_trajectories.png}
+\caption{Three synthetic sensor trajectories for an asset in the sealed test group.}
+\label{fig:sensors}
+\end{figure}
+
+\subsection{Causal Features and Asset Separation}
+A window consists only of cycles $c-29$ through $c$. For each signal, the latest value, mean, population standard deviation, minimum, maximum and least-squares slope are computed, producing $12\times6=72$ features. No signal value from a later cycle enters the feature vector. Windows begin after 30 observed cycles and are sampled every five cycles. The asset ID is used only for splitting and evaluation, never as a model feature.
+
+Before fitting any candidate, test seed 9001 seals 15 entire assets. For split seeds 42, 43 and 44, only the other 85 assets are reshuffled into 70 training and 15 validation assets. All windows of an asset stay in one partition. An asset may move between training and validation across the three development folds, but none of the sealed 15 can enter either fold. Validation means thus reflect variation in the development partition under one generated dataset, not three independent datasets. Feature extraction is deterministic and per-window; the one learned standardizer in the Ridge pipeline is fit only on that fold's training assets. No future cycle, asset ID or test label is a predictor.
+
+The data path is therefore: sample a complete trajectory, form the last 30-cycle window, calculate six features for each signal, predict a real-valued capped RUL, and convert it to an operational state. The same feature procedure is applied to the held-out group. We do not impute missing measurements or model sensor failures because the generator creates complete sequences. That omission is a limitation of the simulated data, not an unreported preprocessing success.
+
+Preprocessing is intentionally narrow. Numeric streams are represented as float32 arrays, and each feature vector is calculated independently from its own observation window. There is no global normalization of sensor channels; Ridge alone contains a standardization step learned from its training fold. The tree ensembles use the derived values directly. This matters for reproducibility: fitting a scaler on all 100 assets, including the sealed test group, would leak information about the evaluation population even if test labels were withheld. The program does not make that mistake. In a real installation, invalid readings would need a separately specified detection and imputation policy before inference.
+
+\subsection{Candidate Models and Selection}
+The candidates are standardized Ridge regression ($\alpha=10$), a depth-9 decision tree, gradient boosting (140 trees, depth 3), an 80-tree random forest (depth 13), and histogram-based gradient boosting (160 iterations, 15 leaf nodes). Additional regularization and minimum leaf settings are fixed in the source code. Within each fold, all five receive the same training and validation groups and 72-dimensional input; the outer test group remains fixed. There is no hyperparameter search on the test set.
+
+These candidates cover a linear baseline, one small decision tree and three ensemble families. Their settings are fixed in the delivered program, including learning rates, leaf minima and random states. The objective is a controlled comparison rather than a broad hyperparameter search. Because the final deployment target is unspecified, the selection weights are stated as preferences and can be scrutinized; another device or cost policy could justify different weights and potentially a different choice. We report the individual validation quantities alongside the combined score to make that trade-off visible.
+
+For every seed and model, the script records validation RMSE, MAE and $R^2$, serialized joblib size, and the median latency of 50 individual \emph{feature extraction plus prediction} calls after five warmups on the execution CPU. For each seed, RMSE, latency and footprint are independently min--max normalized across the five models. The prespecified score is
+\begin{equation}
+S_m=0.50\,\widetilde{\mathrm{RMSE}}_m+0.25\,\widetilde{L}_m+0.25\,\widetilde{B}_m.
+\label{eq:score}
+\end{equation}
+The model with the lowest \emph{mean validation score across seeds} is frozen in a selection file before any test prediction. The score expresses this study's preference, not a universal optimum. Timings and hence rankings may shift on different hardware.
+
+Once the family is fixed, a fresh instance is fitted on all 85 development assets. This final fitted instance makes one set of predictions on the 15 sealed test assets. RMSE measures squared-error sensitivity in cycles, MAE reports average absolute error, and $R^2$ describes fit against variation in the capped target. The program also records every test asset ID, observation cycle, target and prediction in a CSV. Its timing protocol uses 50 validation windows after five warmups; it measures Python feature extraction plus \texttt{predict} on one general-purpose CPU. Serialized joblib bytes estimate stored model footprint, not runtime RAM or the size of a microcontroller build.
+
+This evaluation distinguishes three quantities that are often conflated. Validation error and the resource score determine the candidate family. The outer test estimates predictive error for the chosen family after development data are pooled. The payload expression later in this section is a design calculation independent of both model fits. In particular, a measured local CPU time cannot simply be subtracted from a hypothetical network serialization time to claim an end-to-end speed-up; edge compute, packetization, retransmission and application response would all have to be measured in one deployment.
+
+\subsection{Maintenance Decision and Communication}
+Predicted RUL above 75 cycles is labelled Normal, 31--75 Warning, and at most 30 Maintenance. These demonstration thresholds were chosen in advance; no failure-cost optimization was performed. We report state accuracy, macro-F1 and Maintenance recall as supplementary decision measures, since accuracy alone may hide missed maintenance events.
+
+The alert rule uses the same boundaries on the true capped RUL and clipped prediction. A false Normal decision for a Maintenance window is especially concerning in a real system, while a Warning in place of Maintenance may still delay service. We therefore show a confusion matrix rather than relying only on accuracy. Consecutive windows on the same asset are correlated, so these window-level classifications should not be read as counts of independent breakdowns or successful repairs.
+
+For the separate communication calculation, 30 cycles by twelve float32 signals at four bytes each yield 1,440 application bytes. The script packs an example 24-byte event containing float32 RUL (4 B), uint8 state (1 B), padding (3 B), a uint64 timestamp (8 B), uint32 asset ID (4 B) and uint32 metadata (4 B). The equal-frequency assumption is one such event in place of one raw window. The reduction is
+\begin{equation}
+R_{\rm payload}=100\left(1-\frac{24}{1440}\right)=98.33\%.
+\label{eq:payload}
+\end{equation}
+At an illustrative 1 Mbps, the serialization times are 0.192 ms and 11.52 ms, respectively. Packet headers, security, retransmission, propagation and response time are excluded. A policy that transmits only alerts would need a measured event frequency and a different comparison.
+
+For a controlled feature-representation check, the program separately fits histogram-based gradient boosting on either 72 engineered features or all 360 raw values from a 30-by-12 window. The same outer test assets remain sealed while the development data are used to fit each prespecified representation. This check asks whether feature compression affects the estimator under this generator; it is distinct from message compression. In the architecture a raw window and a compact event are alternative application payloads at equal frequency, regardless of where the chosen prediction model runs. Neither calculation measures packet-level savings, energy use or end-to-end delay.
+
+\section{Implementation and Evaluation}
+The complete Python script uses NumPy, pandas, scikit-learn, joblib and Matplotlib. It records library versions, generator and split seeds, windows, model parameters, validation tables, a frozen selection file, one final test table, individual predictions, figures and a binary event example. The same script can be rerun without downloading any dataset. Model latency is measured on a general-purpose execution CPU and is not a physical edge benchmark. Exact time values may change on another CPU or under background load; the enclosed CSV and JSON files are the evidence for the numbers printed here.
+
+The code also runs a predeclared representation ablation with histogram-based gradient boosting: the 72 engineered features versus the flattened 360-value raw window, using the same assets and fixed model family. This tests a feature representation, not the network. The network calculation assumes the same prediction function could run locally or on a server, with only message size changing.
+
+\section{Results and Discussion}
+\subsection{Validation-Based Comparison}
+Table~\ref{tab:validation} gives the three-development-fold means. Histogram-based boosting has slightly lower validation RMSE (10.10 cycles) than Gradient Boosting (10.16), but larger footprint and measured latency. Gradient Boosting has the lowest predefined resource score (0.037), so it is selected \emph{before} test evaluation. Figure~\ref{fig:val} shows the error comparison, and Fig.~\ref{fig:resource} shows the local resource measurements. The random forest is competitive in validation error but larger and slower under these settings. Because each score component is min--max normalized within a fold, these score values depend on the candidate set and should not be compared with scores from another experiment.
+
+\begin{table*}[t]
+\caption{Three-seed validation results; errors are means $\pm$ sample standard deviations. Latency is median per-window local CPU time, averaged over the three splits. Lower score is preferred.}
+\label{tab:validation}\centering\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model & RMSE (cycles) & MAE (cycles) & Latency (ms) & Size (KB) & Mean validation score \\
+\midrule
+Ridge & $12.08\pm1.05$ & 9.45 & 0.125 & 2.98 & 0.245 \\
+Decision Tree & $14.42\pm0.52$ & 8.91 & 0.064 & 23.50 & 0.502 \\
+Gradient Boosting & $10.16\pm1.31$ & 6.69 & 0.142 & 185.27 & \textbf{0.037} \\
+Random Forest & $10.32\pm1.28$ & 6.64 & 3.097 & 2799.66 & 0.532 \\
+HistGradientBoosting & $10.10\pm1.39$ & 6.53 & 1.452 & 434.49 & 0.164 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{validation_models.png}
+\caption{Mean RMSE of the five candidates on validation assets.}
+\label{fig:val}
+\end{figure}
+
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{resource_tradeoff.png}
+\caption{Mean serialized footprint and local feature-plus-inference latency.}
+\label{fig:resource}
+\end{figure}
+
+\subsection{One Sealed Test Set}
+After selecting Gradient Boosting, a fresh model was fitted on all 85 development assets and evaluated once on the 15 sealed assets. Table~\ref{tab:test} reports 646 test windows, RMSE 14.03 cycles, MAE 9.33 cycles and $R^2=0.887$. This RMSE is larger than the mean validation RMSE; the single held-out asset group evidently presented a harder sample of the same synthetic generator. The scatter in Fig.~\ref{fig:scatter} shows error across the capped range; high values at the 125-cycle ceiling reflect the target cap. This is one test group under one generator, not an uncertainty estimate across industrial populations.
+
+\begin{table}[t]
+\caption{One sealed test after validation-only model choice and refitting on 85 development assets.}
+\label{tab:test}\centering\footnotesize
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+Test assets & Test windows & RMSE & MAE & $R^2$ \\
+\midrule
+15 & 646 & \textbf{14.03} & \textbf{9.33} & \textbf{0.887} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering\includegraphics[width=.92\columnwidth]{test_rul_scatter.png}
+\caption{Selected model's predictions on the sealed test assets.}
+\label{fig:scatter}
+\end{figure}
+
+On the sealed test, state accuracy is 84.06\%, macro-F1 is 0.759 and Maintenance recall is 67.37\%. Of 95 true Maintenance windows, 64 are classified as Maintenance and 31 as Warning (Fig.~\ref{fig:states}). None was labelled Normal in this synthetic test, but a late Warning may still matter. These are window-level decisions from correlated windows, not independent maintenance interventions. Thresholds and false-negative costs need domain review before use.
+
+\begin{figure}[t]
+\centering\includegraphics[width=.88\columnwidth]{state_confusion.png}
+\caption{Sealed-test state confusion matrix for the selected model.}
+\label{fig:states}
+\end{figure}
+
+\subsection{Feature Ablation and Payload}
+The prespecified HGB feature ablation gives test RMSE 14.54 cycles with 72 descriptors versus 16.65 with 360 flattened sensor values. The refitted artifacts are 434.49 KB and 1020.90 KB, respectively. Mean validation RMSE also favored descriptors, at 10.10 versus 10.60 cycles. The result is specific to this synthetic generator and model family; it does not establish that six descriptors retain all important temporal patterns in a real machine. The HGB ablation models are separate from the selected Gradient Boosting final model.
+
+Figure~\ref{fig:payload} depicts the independent application-payload comparison. Replacing 1,440 bytes with an encoded 24-byte event gives 98.33\% fewer application bytes per window. The 11.33 ms one-way payload-serialization difference assumes 1 Mbps and is \emph{calculated}, not timed on a network. Therefore the overall end-to-end system latency cannot be inferred by adding this difference to the local CPU timing without measuring the omitted terms.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{payload.png}
+\caption{Equal-frequency application-payload assumption.}
+\label{fig:payload}
+\end{figure}
+
+\section{Comparison With Literature}
+Direct numerical comparisons with the selected papers would be misleading: Elkateb \emph{et al.} studied machine-stop classes, Han \emph{et al.} used different RUL data, and the edge-device studies measured different models on actual hardware \cite{elkateb,han,artiushenko,kumar}. The present experiment contributes an inspectable selection and reporting procedure on a defined synthetic problem. Its evidence supports a relative trade-off among the five models \emph{under this generator, code and CPU}; the cited works support the broader feasibility of industrial and embedded predictive-maintenance systems.
+
+\section{Limitations and Future Work}
+The sensor trends and failure times are generated by a smooth chosen equation, so test assets resemble development assets by construction. The simulator omits operating regime shifts, missing observations, sensor faults, maintenance interventions and real-world failure mechanisms. High scores on these data cannot be presented as field reliability. Three development folds add validation partition variation; one sealed test group cannot estimate generalization across independent industrial datasets. The performance and score depend on the fixed model parameters, score weights and local CPU timing protocol.
+
+The architecture includes a hypothetical cloud event, but no physical embedded system or network was deployed. The application-byte calculation ignores wire protocol overhead, energy and event frequency if normal windows are suppressed. A next step is to repeat validation-only model selection on an external benchmark such as NASA C-MAPSS FD001 \cite{nasa}, then implement and measure a Raspberry Pi or microcontroller version. Per-state maintenance costs, confidence intervals across independent datasets, resource limits and measured end-to-end traffic would be necessary for operational claims.
+
+\section{Conclusion}
+We implemented a synthetic IIoT RUL experiment and chose a model from three development-fold validation scores before examining one sealed asset test. Refitted Gradient Boosting achieved test RMSE 14.03 cycles, MAE 9.33 cycles and $R^2=0.887$ on 646 windows from 15 assets. Its final serialized artifact occupies 184.38 KB; the validation models averaged 0.142 ms per window for feature extraction plus prediction on the execution CPU. A 24-byte event at equal frequency yields a calculated 98.33\% application-payload reduction relative to a 1,440-byte raw window. The code and generated outputs substantiate these bounded results. Physical edge performance, external-data accuracy and field reliability remain open questions.
+
+\begin{thebibliography}{6}
+\bibitem{elkateb} S. Elkateb, A. Metwalli, A. Shendy, and A. E. B. Abu-Elanien, ``Machine learning and IoT-based predictive maintenance approach for industrial applications,'' \emph{Alexandria Engineering Journal}, vol. 88, pp. 298--309, 2024, doi: 10.1016/j.aej.2023.12.065.
+\bibitem{han} Y. Han, N. H. M. Radzi, N. H. Mustaffa, J. Fan, and J. Yang, ``A predictive maintenance model for internet of things devices using long short-term memory and one-dimensional dilated group convolution with residual connection,'' \emph{Internet of Things}, vol. 25, Art. no. 101090, 2024, doi: 10.1016/j.iot.2024.101090.
+\bibitem{yu} W. Yu, Y. Liu, T. S. Dillon, and W. Rahayu, ``Edge computing-assisted IoT framework with an autoencoder for fault detection in manufacturing predictive maintenance,'' \emph{IEEE Transactions on Industrial Informatics}, vol. 19, no. 4, pp. 5701--5710, 2023, doi: 10.1109/TII.2022.3178732.
+\bibitem{artiushenko} V. Artiushenko, S. Lang, C. Lerez, T. Reggelin, and M. Hackert-Osch\"atzchen, ``Resource-efficient Edge AI solution for predictive maintenance,'' \emph{Procedia Computer Science}, vol. 232, pp. 348--357, 2024, doi: 10.1016/j.procs.2024.01.034.
+\bibitem{kumar} G. Kumar, M. Terauds, A. A. Raji, J. Semenako, V. Smolaninovs, P. E. Sics, and A. K. M. P. Thankappan, ``Design of a lightweight Edge-AI system for predictive maintenance on ESP32-S3,'' \emph{Applied Sciences}, vol. 16, no. 11, Art. no. 5287, 2026, doi: 10.3390/app16115287.
+\bibitem{nasa} NASA, ``CMAPSS Jet Engine Simulated Data,'' NASA Open Data Portal, updated 2025. [Online]. Available: \url{https://data.nasa.gov/dataset/cmapss-jet-engine-simulated-data}
+\end{thebibliography}
+\end{document}

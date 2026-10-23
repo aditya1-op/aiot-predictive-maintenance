@@ -1,0 +1,28 @@
+{
+  "selected_model": "Gradient Boosting",
+  "criterion": "mean across three per-seed validation-only resource scores",
+  "weights": {
+    "validation_rmse": 0.5,
+    "latency_ms": 0.25,
+    "size_kb": 0.25
+  },
+  "sealed_test_seed": 9001,
+  "sealed_test_asset_ids": [
+    1,
+    51,
+    29,
+    59,
+    3,
+    46,
+    89,
+    5,
+    55,
+    38,
+    58,
+    4,
+    93,
+    74,
+    10
+  ],
+  "selected_before_any_test_predictions": true
+}

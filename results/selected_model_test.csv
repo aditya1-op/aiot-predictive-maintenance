@@ -1,0 +1,2 @@
+selected_model,rmse,mae,r2,state_accuracy,state_macro_f1,maintenance_recall,n_test_windows,n_test_assets,final_model_size_kb
+Gradient Boosting,14.034417373468658,9.33281844461095,0.8865765633570758,0.8405572755417957,0.758718874325374,0.6736842105263158,646,15,184.3828125

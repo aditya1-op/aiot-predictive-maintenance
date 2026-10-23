@@ -1,0 +1,177 @@
+{
+  "selection": {
+    "selected_model": "Gradient Boosting",
+    "criterion": "mean across three per-seed validation-only resource scores",
+    "weights": {
+      "validation_rmse": 0.5,
+      "latency_ms": 0.25,
+      "size_kb": 0.25
+    },
+    "sealed_test_seed": 9001,
+    "sealed_test_asset_ids": [
+      1,
+      51,
+      29,
+      59,
+      3,
+      46,
+      89,
+      5,
+      55,
+      38,
+      58,
+      4,
+      93,
+      74,
+      10
+    ],
+    "selected_before_any_test_predictions": true
+  },
+  "test": {
+    "selected_model": "Gradient Boosting",
+    "rmse": 14.034417373468658,
+    "mae": 9.33281844461095,
+    "r2": 0.8865765633570758,
+    "state_accuracy": 0.8405572755417957,
+    "state_macro_f1": 0.758718874325374,
+    "maintenance_recall": 0.6736842105263158,
+    "n_test_windows": 646,
+    "n_test_assets": 15,
+    "final_model_size_kb": 184.3828125
+  },
+  "validation_ranking": [
+    {
+      "model": "Gradient Boosting",
+      "validation_score_mean": 0.03716859442595016,
+      "validation_rmse_mean": 10.162259728418379,
+      "validation_rmse_sd": 1.3089037202274687,
+      "validation_mae_mean": 6.693825518763066,
+      "validation_r2_mean": 0.9387054510144476,
+      "latency_ms_mean": 0.14217933333333335,
+      "size_kb_mean": 185.2734375
+    },
+    {
+      "model": "HistGradientBoosting",
+      "validation_score_mean": 0.16361784554392564,
+      "validation_rmse_mean": 10.102354806362152,
+      "validation_rmse_sd": 1.3899363021851543,
+      "validation_mae_mean": 6.5294742142879665,
+      "validation_r2_mean": 0.9393221913445929,
+      "latency_ms_mean": 1.4522708333333334,
+      "size_kb_mean": 434.490234375
+    },
+    {
+      "model": "Ridge",
+      "validation_score_mean": 0.24547480247182585,
+      "validation_rmse_mean": 12.083580642724817,
+      "validation_rmse_sd": 1.046055270234865,
+      "validation_mae_mean": 9.4489705582325,
+      "validation_r2_mean": 0.913866074403904,
+      "latency_ms_mean": 0.124511,
+      "size_kb_mean": 2.9814453125
+    },
+    {
+      "model": "Decision Tree",
+      "validation_score_mean": 0.5018342338742715,
+      "validation_rmse_mean": 14.420412851956803,
+      "validation_rmse_sd": 0.5241091202500516,
+      "validation_mae_mean": 8.906314439796992,
+      "validation_r2_mean": 0.8779052884805368,
+      "latency_ms_mean": 0.06441533333333334,
+      "size_kb_mean": 23.5009765625
+    },
+    {
+      "model": "Random Forest",
+      "validation_score_mean": 0.5316541529474951,
+      "validation_rmse_mean": 10.323937657414325,
+      "validation_rmse_sd": 1.2754134685134269,
+      "validation_mae_mean": 6.63621906627046,
+      "validation_r2_mean": 0.9368010810469336,
+      "latency_ms_mean": 3.096569166666667,
+      "size_kb_mean": 2799.6572265625
+    }
+  ],
+  "ablation": {
+    "raw_360": {
+      "representation": "raw_360",
+      "validation_rmse_mean": 10.598915630193176,
+      "test_rmse": 16.647736950935073,
+      "test_mae": 11.269708878272548,
+      "model_size_kb": 1020.896484375
+    },
+    "features_72": {
+      "representation": "features_72",
+      "validation_rmse_mean": 10.102354806362152,
+      "test_rmse": 14.536800369779188,
+      "test_mae": 9.836921851651331,
+      "model_size_kb": 434.490234375
+    }
+  },
+  "communication": {
+    "window": 30,
+    "signals": 12,
+    "bytes_per_float32": 4,
+    "raw_bytes": 1440,
+    "event_bytes": 24,
+    "reduction_pct": 98.33333333333333,
+    "uplink_mbps": 1,
+    "raw_payload_ms": 11.52,
+    "event_payload_ms": 0.192,
+    "saving_payload_ms": 11.328,
+    "assumption": "one message per window; payload only"
+  },
+  "environment": {
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "pandas": "2.2.3",
+    "scikit_learn": "1.8.0",
+    "matplotlib": "3.10.8",
+    "cpu": "x86_64",
+    "os": "Linux-6.18.55-x86_64-with-glibc2.39",
+    "data_seed": 2026,
+    "test_seed": 9001,
+    "validation_split_seeds": [
+      42,
+      43,
+      44
+    ],
+    "window_cycles": 30,
+    "stride_cycles": 5,
+    "rul_cap": 125,
+    "num_assets": 100,
+    "num_windows": 4448,
+    "signals": [
+      "temperature",
+      "vibration",
+      "current",
+      "pressure",
+      "speed",
+      "flow",
+      "torque",
+      "acoustic",
+      "bearing_temperature",
+      "oil_pressure",
+      "fuel_flow",
+      "shaft_speed"
+    ],
+    "latency_protocol": "median of 50 one-window feature plus predict calls after 5 warmups",
+    "wall_seconds": 66.80004981999991
+  },
+  "test_state_confusion": [
+    [
+      395,
+      21,
+      0
+    ],
+    [
+      32,
+      84,
+      19
+    ],
+    [
+      0,
+      31,
+      64
+    ]
+  ]
+}
