@@ -1,3 +1,51 @@
+# FleetScope — AIoT Predictive Maintenance Application
+
+A full-stack showcase built around the synthetic remaining-useful-life experiment below. **Python / Flask · SQLite · JavaScript · scikit-learn**.
+
+![FleetScope dashboard](docs/screenshots/dashboard.png)
+
+## Run the application
+
+Python 3.12 is recommended. From the repository root:
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r web/requirements.txt
+python -m web.app
+```
+
+Open **http://127.0.0.1:8000**. The included model is loaded at startup; no training or API key is needed.
+
+- Explore eight held-out simulated machines, with temperature and vibration signals.
+- Step or play the sensor replay and inspect the last 60 cycles of model predictions.
+- Search and filter the fleet by normal, watch or critical state.
+- Create inspection tickets; move them through open → in progress → completed.
+- Persist replay positions and tickets in SQLite across restarts.
+- Export a CSV snapshot with the model artifact fingerprint and synthetic-data label.
+
+**Scope:** a local, single-workspace demonstration. Sensor readings are synthetic, inference runs on the host CPU, and there are no connected industrial devices. The app has no authentication or tenant isolation; do not expose its editable shared workspace publicly as a production service. RUL is estimated in cycles, not hours. Reset only rewinds replay; it preserves tickets. Completing a ticket does not reset machine degradation.
+
+See [application architecture, API and demo walkthrough](docs/APPLICATION.md) and [LinkedIn project description](docs/LINKEDIN.md).
+
+### Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+### Optional Docker launch
+
+```bash
+docker build -t fleetscope .
+docker run --rm -p 127.0.0.1:8000:8000 -v fleetscope-data:/app/instance fleetscope
+```
+
+The image uses Gunicorn. The volume preserves tickets and replay positions. Docker packaging is supplied; see the application guide for validation scope.
+
+---
+
 # Resource-Efficient Edge-AI for Predictive Maintenance
 
 A reproducible **synthetic Industrial IoT (IIoT) predictive-maintenance experiment**. The project generates simulated machine-condition signals, extracts window-based features, compares regression models, and evaluates remaining useful life (RUL) predictions alongside local CPU timing and saved-model size.
